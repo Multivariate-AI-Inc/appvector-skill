@@ -1,6 +1,6 @@
 ---
 name: appvector-api
-description: Look up AppVector ASO API contracts, refresh the production OpenAPI schema, or make authorized AppVector production requests. Use for AppVector; use the SearchVector skill for SearchVector SEO API tasks.
+description: Connect or update AppVector, list tracked apps, analyze store rankings, research keywords, inspect reviews, and work with the AppVector production ASO API. For SearchVector SEO requests use the SearchVector skill.
 ---
 
 # AppVector API
@@ -9,7 +9,9 @@ The helper targets `https://appvector.io` only. Use only [production Redoc](http
 
 Use `python3 scripts/av_api.py search "review insights"` to locate an operation and `python3 scripts/av_api.py show <operation-id>` to inspect its contract and referenced schemas. Run the helper using its absolute path when outside the skill folder.
 
-Before an authenticated task, run `python3 scripts/av_api.py auth-status`. If credentials are missing, initiate `python3 scripts/av_api.py setup --launch` when a desktop terminal is available. Ask the user to enter their production token only in that terminal’s hidden prompt, never in chat or an agent terminal. After the user finishes, check auth-status again; launch alone does not complete setup. If launch is unavailable, show the reported manual command for the agent’s machine. Do not assume an unverified token-page URL.
+For account setup or the first authenticated task, run `python3 scripts/av_api.py connect` using the installed helper's absolute path from the user's workspace. Skip connection for documentation questions. If setup launches, guide the user to sign in at https://appvector.io/users/get_token/ and paste the token only in the separate terminal's hidden prompt. Never collect it through chat or an agent terminal. If launch fails, provide the printed command for the user's own terminal on the same computer. After they finish, run `auth-status` and resume their request. A launch alone does not confirm setup. Don't repeat the launch while waiting.
+
+For “update my AppVector skill”, use the original installer. For Skills CLI use `npx skills update appvector-api -g` for user-wide installs or `-p` for project installs. Confirm the installed path and run `validate` afterward. For a docs-only refresh use `update-docs`.
 
 The helper reads `MY_AV_TOKEN` from the environment, then the current workspace’s .env, then the saved production token. Add `--env-file` before the subcommand to select another .env file. The saved token is unencrypted in `~/.config/appvector/credentials.json` (or under `$XDG_CONFIG_HOME`), with owner-only permissions. Auth-status checks local configuration, not API access. Tokens are sent as `Authorization: Token` and must stay out of arguments, transcripts, and artifacts.
 

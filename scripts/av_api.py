@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import warnings
+import webbrowser
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urljoin, urlsplit
@@ -19,6 +20,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 HOST = "https://appvector.io"
 REDOC = HOST + "/api/redoc/"
+TOKEN_URL = HOST + "/users/get_token/"
 CACHE = Path(__file__).resolve().parents[1] / "references" / "production-openapi.json"
 USER_AGENT = "Mozilla/5.0 (compatible; AppVector-API-Client/1.0)"
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
@@ -62,9 +64,12 @@ def credentials_path():
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "appvector" / "credentials.json"
 
 
-def setup(launch=False):
+def setup(launch=False, no_browser=False):
     if launch:
         command = [sys.executable, str(Path(__file__).resolve()), "setup"]
+        manual = "Run this in your own terminal on the assistant's computer: " + shlex.join(command)
+        if no_browser:
+            command.append("--no-browser")
         if sys.platform == "darwin":
             shell_command = " ".join(shlex.quote(part) for part in command)
             if os.getenv("XDG_CONFIG_HOME"):
@@ -73,22 +78,29 @@ def setup(launch=False):
             try:
                 subprocess.run(["osascript", "-e", script], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except (OSError, subprocess.CalledProcessError):
-                raise ApiError("Could not launch setup. Run python3 scripts/av_api.py setup in your own terminal.") from None
+                raise ApiError("Could not launch setup. " + manual) from None
         elif sys.platform.startswith("linux") and (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")):
             terminal = next((shutil.which(name) for name in ("x-terminal-emulator", "gnome-terminal", "konsole", "xterm") if shutil.which(name)), None)
             if not terminal:
-                raise ApiError("No desktop terminal found. Run python3 scripts/av_api.py setup in your own terminal.")
+                raise ApiError("No desktop terminal found. " + manual)
             separator = "--" if Path(terminal).name == "gnome-terminal" else "-e"
             try:
                 subprocess.Popen([terminal, separator, *command], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             except OSError:
-                raise ApiError("Could not launch setup. Run python3 scripts/av_api.py setup in your own terminal.") from None
+                raise ApiError("Could not launch setup. " + manual) from None
         else:
-            raise ApiError("Terminal launch is unavailable here. Run python3 scripts/av_api.py setup in your own terminal on the agent's machine.")
+            raise ApiError("Terminal launch is unavailable here. " + manual)
         print("Setup launched. Enter your AppVector production token privately in that terminal; then check auth-status.")
         return
     if not sys.stdin.isatty():
         raise ApiError("Run setup in your own interactive terminal; do not enter a token in agent chat.")
+    print(f"Sign in and obtain your API token at {TOKEN_URL}")
+    if not no_browser:
+        try:
+            if not webbrowser.open(TOKEN_URL):
+                print("Could not open a browser; visit the link above manually.")
+        except (webbrowser.Error, OSError):
+            print("Could not open a browser; visit the link above manually.")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
@@ -246,7 +258,10 @@ def main():
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("update-docs").add_argument("--dry-run", action="store_true")
-    commands.add_parser("setup").add_argument("--launch", action="store_true")
+    setup_command = commands.add_parser("setup")
+    setup_command.add_argument("--launch", action="store_true")
+    setup_command.add_argument("--no-browser", action="store_true")
+    commands.add_parser("connect", help="Open private setup only if no token is configured")
     commands.add_parser("auth-status")
     commands.add_parser("validate")
     commands.add_parser("search").add_argument("query")
@@ -264,11 +279,13 @@ def main():
 
     token = ""
     try:
-        if args.command in ("call", "update-docs", "auth-status"):
+        if args.command in ("call", "connect", "auth-status"):
             token = read_token(args.env_file)
         if args.command == "setup":
-            setup(args.launch)
-        elif args.command == "auth-status":
+            setup(args.launch, args.no_browser)
+        elif args.command == "connect" and not token:
+            setup(launch=True)
+        elif args.command in ("auth-status", "connect"):
             if not token:
                 raise ApiError("No production credentials configured. Run setup in your own terminal or set MY_AV_TOKEN.")
             print("AppVector production credentials are configured; API access has not been verified.")

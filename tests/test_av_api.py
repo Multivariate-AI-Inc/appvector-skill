@@ -15,6 +15,16 @@ spec.loader.exec_module(av)
 
 
 class SkillTests(unittest.TestCase):
+    def test_connect_only_launches_when_missing(self):
+        with mock.patch.object(av.sys, "argv", ["av_api.py", "connect"]), mock.patch.object(
+            av, "read_token", side_effect=["private-example", ""]
+        ), mock.patch.object(av, "setup") as launch, contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(av.main(), 0)
+            launch.assert_not_called()
+            self.assertNotIn("private-example", output.getvalue())
+            self.assertEqual(av.main(), 0)
+            launch.assert_called_once_with(launch=True)
+
     def test_helper_targets_production(self):
         self.assertEqual(av.HOST, "https://appvector.io")
         self.assertEqual(av.CACHE.name, "production-openapi.json")
@@ -23,7 +33,7 @@ class SkillTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": directory}, clear=True):
             env = Path(directory) / ".env"
             with mock.patch.object(av.sys.stdin, "isatty", return_value=True), mock.patch.object(av.getpass, "getpass", return_value="saved-token"), contextlib.redirect_stdout(io.StringIO()):
-                av.setup()
+                av.setup(no_browser=True)
             path = av.credentials_path()
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
@@ -36,10 +46,16 @@ class SkillTests(unittest.TestCase):
     def test_setup_rejects_noninteractive_and_bad_input(self):
         with mock.patch.object(av.sys.stdin, "isatty", return_value=False):
             with self.assertRaises(av.ApiError):
-                av.setup()
+                av.setup(no_browser=True)
         with mock.patch.object(av.sys.stdin, "isatty", return_value=True), mock.patch.object(av.getpass, "getpass", return_value="bad token"):
             with self.assertRaises(av.ApiError):
-                av.setup()
+                av.setup(no_browser=True)
+
+    def test_setup_opens_token_page_with_fallback(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": directory}, clear=True), mock.patch.object(av.sys.stdin, "isatty", return_value=True), mock.patch.object(av.getpass, "getpass", return_value="token"), mock.patch.object(av.webbrowser, "open", return_value=False) as browser, contextlib.redirect_stdout(io.StringIO()) as output:
+            av.setup()
+            browser.assert_called_once_with("https://appvector.io/users/get_token/")
+            self.assertIn("visit the link above manually", output.getvalue())
 
     def test_dry_run_does_not_change_cache(self):
         with tempfile.TemporaryDirectory() as directory:
